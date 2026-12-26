@@ -12,10 +12,10 @@ Several of my projects handle media files, and each one handles them its own way
 
 None of them shares a way to answer the basic questions about a file: what is it, what shape is it, and did a conversion keep what it was supposed to keep.
 
-Today mr-img is a **Mars rover photo demo**:
+The initial web app was a **Mars rover photo demo**.
 
 - `/api/rover-photo` downloads a day's NASA photos, measures each one (`image-size`, width and height only) and serves the largest.
-- `planAspectFit` (`server/aspect_ratio.js`) decides whether an image is cropped or padded to fit a target ratio. It is tested, but nothing calls it. Since `sharp` was dropped, nothing in the repo transforms an image.
+- `planAspectFit` (`server/aspect_ratio.js`) decides whether an image is cropped or padded to fit a target ratio. It is tested, but nothing calls it. The separate local resize command now uses FFmpeg to fit images within bounds.
 - `janitor.js` and `_connector.js` (a Mongo-backed redirect) aren't wired to any route. The `mongodb` and `openai` dependencies are unused.
 - The Dockerfile's final stage is nginx serving static files. The Node server never runs in it.
 
@@ -37,7 +37,7 @@ mr-img becomes the one place sibling projects get media measured, planned and ch
 3. **Every transform ends with a verify.** Durations, field order, structure and size are re-measured. On a mismatch the job stops instead of producing something that looks plausible but is wrong. For example, the field-order check caught ffmpeg 6.1 writing bottom-field-first video where ffmpeg 9 writes top-first.
 4. **Recipes and probe results are stored as documents** (NoSQL; this gives the unused `mongodb` dependency a job) and are **read through a GraphQL model**. korin-pink/stellar-api connects to ATProto through that model. A later ADR will cover it.
    - _Conflict noted 2026-10-05:_ stellar-api turns out to be Postgres + Prisma + REST/Zod/OpenAPI, with no GraphQL, document store or ATProto anywhere in the repo. So this document model can't be stellar-api's own. Evidence from mr-img has to enter stellar-api through its REST/Zod contract. The current proposal is a typed `ripVerdict` plus a schema-validated `ripManifest` on `ReleaseFile` (`docs/proposals/stellar-api-rip-evidence.md`). Whether the NoSQL + GraphQL layer lives in mr-img or in korin, and how ATProto fits, is still open.
-5. **Tools run where the hardware is.** Burning, and anything else that needs a physical drive, stays a manual step printed by the generated script. mr-img never burns on its own.
+5. **Tools run where the hardware is.** A local user requests a write with `--burn`. The default is one copy. An explicit `--copies N` authorizes a bounded batch with fresh media checks for each copy. Audio CD preparation requires a successful simulation before writing. Guided DVD preparation validates the authored image and requests verification during writing. Generated DVD scripts retain a manual burn step. The web service never initiates a hardware write.
 
 ## Consequences
 

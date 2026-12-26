@@ -19,7 +19,10 @@ if (args.values.help || args.positionals.length !== 1) {
 }
 const dir = args.positionals[0];
 const out = args.values.out && path.resolve(args.values.out);
-if (out && path.dirname(out).startsWith(fs.realpathSync(dir))) {
+// macOS exposes the same temporary directory via /var and /private/var.
+const destination = out && (fs.existsSync(out) ? fs.realpathSync(out) : fs.realpathSync(path.dirname(out)));
+const relative = out && path.relative(fs.realpathSync(dir), destination);
+if (out && relative !== '..' && !relative.startsWith('..' + path.sep)) {
   console.error('rip-verify: --out must be outside the rip directory');
   process.exit(2);
 }

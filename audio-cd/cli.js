@@ -1,5 +1,5 @@
 // audio-cd: author a Red Book Audio CD from a FLAC (+ CUE) rip.
-// Source directory is read-only. Everything generated lives in the workdir.
+// Only --fix-playlist edits input. Prepared audio lives in the workdir.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -8,14 +8,19 @@ const { decodeCue, parseCue, rewriteCue, splitTracks } = require('./cue.js');
 const { findCue, resolveSource, planSource, wavName } = require('./source.js');
 const { readWavInfo, readFlacInfo, wavPcmMd5, cdDaProblems } = require('./audio.js');
 const { FPS, sectorsForSamples, formatMinSec } = require('./msf.js');
-const { tocAudioFiles, tocType, stripCdText, parseShowToc, parseScanbus } = require('./toc.js');
+const { tocAudioFiles, tocType, stripCdText, parseShowToc } = require('./toc.js');
 const { run, setCommandLog, killCurrent } = require('./run.js');
 
-const USAGE = `usage: audio-cd <album-dir | file.cue> [options]
+const { batch, count } = require('./batch');
+
+const USAGE = `usage: audio-cd <album-dir | file.cue | playlist.m3u> [options]
 
 Validates the rip, builds a cdrdao TOC in a temporary workdir, and simulates
 the burn. Nothing is written to a disc unless --burn is given.
 
+  --copies N         write N copies and retain the job (requires --burn)
+  --resume           use the supplied job folder with --burn
+  --fix-playlist     save suggested playlist duration and URL corrections
   --burn             write the disc after validation and a successful simulation
   --check            validate and build the TOC only; don't touch the drive
   --device DEV       cdrdao device (default: the only drive cdrdao scanbus finds)
@@ -41,7 +46,8 @@ function parse(argv) {
       args: argv,
       allowPositionals: true,
       options: {
-        burn: { type: 'boolean' }, check: { type: 'boolean' }, device: { type: 'string' }, speed: { type: 'string' },
+        copies: { type: 'string' }, resume: { type: 'boolean' },
+        'fix-playlist': { type: 'boolean' }, burn: { type: 'boolean' }, check: { type: 'boolean' }, device: { type: 'string' }, speed: { type: 'string' },
         capacity: { type: 'string' }, cue: { type: 'string' }, 'appended-gaps': { type: 'boolean' },
         workdir: { type: 'string' }, 'keep-workdir': { type: 'boolean' }, verbose: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -54,10 +60,12 @@ function parse(argv) {
   if (v.help) return { help: true };
   if (positionals.length !== 1) throw new Fail(USAGE, 2);
   if (v.burn && v.check) throw new Fail('--burn and --check contradict each other', 2);
+  count(v);
+  if (v.resume && (!v.burn || v.workdir || v['fix-playlist'])) throw new Fail('Use JOB_FOLDER --resume --burn', 2);
   const capacity = v.capacity === undefined ? 80 : Number(v.capacity);
   if (!(capacity > 0)) throw new Fail(`--capacity must be a positive number of minutes, got ${v.capacity}`, 2);
   if (v.speed !== undefined && !/^\d+$/.test(v.speed)) throw new Fail(`--speed must be a whole number, got ${v.speed}`, 2);
-  return { input: positionals[0], ...v, capacity, appendedGaps: v['appended-gaps'], keepWorkdir: v['keep-workdir'] };
+  return { input: positionals[0], ...v, capacity, appendedGaps: v['appended-gaps'], keepWorkdir: v['keep-workdir'] || v.copies !== undefined };
 }
 
 function which(cmd) {
@@ -112,22 +120,32 @@ function capacityReport(trackCount, usedSectors, capacityMin) {
 async function main(argv, { onWorkdir } = {}) {
   const opts = parse(argv);
   if (opts.help) { console.log(USAGE); return 0; }
+  if (opts.resume) return batch(path.resolve(opts.input), 'CD', opts);
   const log = (...a) => console.log(...a);
   const detail = (...a) => opts.verbose && console.log(...a);
 
   // 1-2. CUE + sources (read-only)
-  const cuePath = findCue(opts.input, opts.cue);
+  const isList = /\.m3u8?$/i.test(opts.input);
+  if (!isList && opts['fix-playlist']) throw new Fail('--fix-playlist requires M3U input');
+  if (isList) requireTools(['ffprobe', 'ffmpeg']);
+  const cuePath = isList ? fs.realpathSync(opts.input) : findCue(opts.input, opts.cue);
+  const list = isList && await require('./playlist').playlist(cuePath);
   const sourceDir = path.dirname(cuePath);
-  const cue = parseCue(decodeCue(fs.readFileSync(cuePath)));
+  const cue = list ? list.cue : parseCue(decodeCue(fs.readFileSync(cuePath)));
   rewriteCue(cue, cue.files.map(() => 'x.wav'), { appendedGaps: opts.appendedGaps }); // layout check, fails early
-  log(`CUE: ${cuePath}`);
+  log(`${list ? 'Playlist' : 'CUE'}: ${cuePath}`);
   log(`Tracks: ${cue.tracks.length} in ${cue.files.length} FILE(s)`);
   if (opts.appendedGaps && splitTracks(cue).some((s) => s.gap)) {
     log('Note: --appended-gaps: gap audio stays at the end of the previous track; INDEX 00 markers dropped');
   }
 
   const sources = new Map(); // resolved source path -> plan
-  const fileSources = cue.files.map((f) => {
+  const fileSources = cue.files.map((f, i) => {
+    if (list) {
+      const plan = { action: 'decode', from: list.entries[i].from, wavName: f.name };
+      sources.set(i, plan);
+      return plan;
+    }
     const src = resolveSource(sourceDir, f.name);
     const key = src.flac || src.wav;
     if (!sources.has(key)) sources.set(key, planSource(src));
@@ -135,15 +153,20 @@ async function main(argv, { onWorkdir } = {}) {
   });
   const taken = new Set();
   for (const p of sources.values()) {
+    if (p.wavName) continue;
     p.wavName = wavName(p.flac || p.wav, taken);
     if (p.note) detail(`  ${p.note}`);
     p.warnings.forEach((w) => log(`Warning: ${w}`));
   }
 
+  function preparedSectors() {
+    return fileSources.reduce((n, p) => n + sectorsForSamples(p.samples), 0)
+      + cue.tracks.reduce((n, t) => n + t.pregap + t.postgap, 0);
+  }
+
   // Early capacity estimate from headers, before decoding anything.
   if (fileSources.every((p) => p.samples)) {
-    const est = fileSources.reduce((n, p) => n + sectorsForSamples(p.samples), 0)
-      + cue.tracks.reduce((n, t) => n + t.pregap + t.postgap, 0) + LEAD_IN_PREGAP;
+    const est = preparedSectors() + LEAD_IN_PREGAP;
     const r = capacityReport(cue.tracks.length, est, opts.capacity);
     if (!r.fits) throw new Fail(`${r.text}\n\nThe source does not fit a ${opts.capacity}-minute disc.`);
   }
@@ -175,13 +198,14 @@ async function main(argv, { onWorkdir } = {}) {
       }
     }
     if (p.action === 'reuse') {
-      fs.symlinkSync(p.from, out);
+      if (opts.burn) fs.copyFileSync(p.from, out);
+      else fs.symlinkSync(p.from, out);
       log(`  reuse  ${path.basename(p.from)}`);
     } else {
       log(`  decode ${path.basename(p.from)} -> ${p.wavName}`);
-      const r = await run('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-n', '-i', p.from,
+      const r = await run('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-n', '-xerror', '-protocol_whitelist', 'file', '-i', p.from,
         '-map', '0:a:0', '-ar', '44100', '-ac', '2', '-c:a', 'pcm_s16le', '-map_metadata', '-1', '-bitexact', out],
-      { echo: opts.verbose });
+      { echo: !!opts.verbose });
       if (r.code !== 0) throw new Fail(`ffmpeg failed on ${p.from}:\n${r.out.trim()}`);
     }
     const info = readWavInfo(out);
@@ -195,6 +219,7 @@ async function main(argv, { onWorkdir } = {}) {
       if (md5 && wavPcmMd5(out, info) !== md5) throw new Fail(`${p.wavName}: decoded audio does not match the FLAC's MD5`);
       detail(`    bit-exact (MD5 ${md5})`);
     }
+    p.samples = info.samples;
     if (info.samples % 588) log(`Warning: ${p.wavName} is not a whole number of CD sectors; cdrdao will pad it with silence`);
   }
 
@@ -236,36 +261,19 @@ async function main(argv, { onWorkdir } = {}) {
   if (st.endSectors === null) throw new Fail('could not read the disc length from cdrdao show-toc');
 
   // 9. Capacity, from cdrdao's own reading of the WAVs
-  const report = capacityReport(cue.tracks.length, st.endSectors + LEAD_IN_PREGAP, opts.capacity);
+  const prepared = preparedSectors();
+  if (list && prepared !== st.endSectors) throw new Fail('TOC duration differs from prepared playlist. Check track layout.');
+  const blocks = Math.max(prepared, st.endSectors) + LEAD_IN_PREGAP;
+  const report = capacityReport(cue.tracks.length, blocks, opts.capacity);
   log(`\n${report.text}\n`);
   if (!report.fits) throw new Fail(`does not fit a ${opts.capacity}-minute disc`);
 
+  if (list) list.review(fileSources, opts['fix-playlist']);
   if (opts.check) { log('Checked. --check: the drive was not used.'); return 0; }
 
-  // 10. Drive
-  let device = opts.device;
-  if (!device) {
-    const scan = await run('cdrdao', ['scanbus']);
-    const drives = parseScanbus(scan.out);
-    if (drives.length === 0) throw new Fail(`no optical drive found (cdrdao scanbus):\n${scan.out.trim()}`);
-    if (drives.length > 1) {
-      throw new Fail(`several drives found; pick one with --device:\n${drives.map((d) => `  ${d.device}  ${d.vendor} ${d.model}`).join('\n')}`);
-    }
-    device = drives[0].device;
-    log(`Drive: ${device} (${drives[0].vendor} ${drives[0].model})`);
-  }
-  const speed = opts.speed ? ['--speed', opts.speed] : [];
-
-  // 11. Simulate (always, before any burn)
-  const sim = await run('cdrdao', ['simulate', '--device', device, ...speed, discToc], { cwd: work, stream: true });
-  if (sim.code !== 0) throw new Fail(`simulation failed (cdrdao exit ${sim.code}); not burning`);
-  log('Simulation OK.');
-  if (!opts.burn) { log('No disc written. Re-run with --burn to write it.'); return 0; }
-
-  // 12. Burn
-  const w = await run('cdrdao', ['write', '--device', device, ...speed, '--eject', discToc], { cwd: work, stream: true });
-  if (w.code !== 0) throw new Fail(`burn failed (cdrdao exit ${w.code})`);
-  log('Disc written.');
+  if (opts.burn) {
+    await batch(work, 'CD', opts, { blocks, contents: path.basename(cuePath) + ', ' + cue.tracks.length + ' tracks, ' + formatMinSec(blocks) });
+  } else await require('./drive').writeCD(opts, blocks, discToc, work);
   return 0;
 }
 

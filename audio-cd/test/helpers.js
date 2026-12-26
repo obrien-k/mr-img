@@ -78,13 +78,42 @@ function snapshot(dir) {
 // and write are faked from env (STUB_DRIVES, STUB_SIM_EXIT, STUB_LOG).
 function stubBin() {
   const dir = tmpdir('audio-cd-stub-');
+  fs.writeFileSync(path.join(dir, 'drutil'), `#!/bin/sh
+if [ "$2" = "Reader" ]; then
+  echo 'Type: DVD-ROM'
+  exit 0
+fi
+if [ -n "$USED_AFTER_FIRST" ] && grep -q '^cdrdao write' "$STUB_LOG"; then
+  echo 'Type: CD-R
+Writability: not blank
+Space Used: blocks: 0 /'
+  exit 0
+fi
+speeds="4x, 10x"
+if [ -n "$CHANGE_SPEED" ] && grep -q '^cdrdao write' "$STUB_LOG"; then speeds="10x"; fi
+echo "Type: CD-R
+Write Speeds: $speeds
+Space Free: blocks: 359843 /
+Space Used: blocks: 0 /
+Writability: blank"
+`, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, 'cdrdao'), `#!/bin/sh
 echo "cdrdao $*" >> "\${STUB_LOG:-/dev/null}"
 case "$1" in
   show-toc) exec "${HAVE.cdrdao}" "$@" ;;
-  scanbus) printf 'Cdrdao version 1.2.5\\n%b' "\${STUB_DRIVES:-}" >&2; exit 0 ;;
+  scanbus)
+    if [ -n "$DISCONNECT" ] && grep -q '^cdrdao write' "$STUB_LOG"; then exit 0; fi
+    printf 'Cdrdao version 1.2.5\\n%b' "\${STUB_DRIVES:-}" >&2; exit 0 ;;
   simulate) exit "\${STUB_SIM_EXIT:-0}" ;;
-  write) exit "\${STUB_WRITE_EXIT:-0}" ;;
+  write)
+    if [ -n "$FAIL_SECOND" ] && [ "$(grep -c '^cdrdao write' "$STUB_LOG")" -eq 2 ]; then exit 1; fi
+    if [ -n "$RELOAD_ONCE" ] && [ ! -e "$RELOAD_ONCE" ]; then
+      touch "$RELOAD_ONCE"
+      echo "$WRITE_PREFIX Disk seems to be written - hit return to reload disk."
+      echo "ERROR: Cannot load tray."
+      exit 1
+    fi
+    exit "\${STUB_WRITE_EXIT:-0}" ;;
 esac
 exit 99
 `, { mode: 0o755 });

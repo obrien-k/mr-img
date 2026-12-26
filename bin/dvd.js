@@ -5,6 +5,8 @@ const { chapterList } = require('../dvd/chapters.js');
 const { parseChapterDurations, parseTitleDurations, parseTitleSets } = require('../dvd/parse.js');
 
 const USAGE = `usage: dvd <command> <file>
+  prepare MOVIE NEW_FOLDER [--video 1] [--audio 1] [--burn --copies N]   build and optionally burn NTSC DVD-5 on macOS
+  prepare JOB_FOLDER --resume --burn [--copies N]   resume or make additional copies
   script <recipe.json>         print the bash script that builds every disc in the recipe
   chapters <handbrake-scan>    dvdauthor chapters="" value from one title's HandBrakeCLI --scan output
   titles <handbrake-scan>      JSON title durations from HandBrakeCLI -t 0 --scan output
@@ -12,6 +14,13 @@ const USAGE = `usage: dvd <command> <file>
   (file "-" reads stdin)`;
 
 const [cmd, file] = process.argv.slice(2);
+if (cmd === 'prepare') {
+  require('../dvd/prepare').prepare(process.argv.slice(3)).catch(e => {
+    console.error('dvd:', e.message);
+    process.exitCode = 1;
+  });
+  return;
+}
 if (!cmd || !file) {
   console.error(USAGE);
   process.exit(2);

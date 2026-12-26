@@ -8,13 +8,7 @@ This runbook covers installing and using `audio-cd`, which burns a FLAC + CUE ri
 brew install node ffmpeg cdrdao
 ```
 
-**`cue2toc` is the one tool I couldn't confirm.** I had no network access to Homebrew from where this was built, so check how you get it on your machine:
-
-```bash
-command -v cue2toc || brew info cue2toc || brew list cdrdao | grep -i cue2toc
-```
-
-If none of those finds it, build it from source. cue2toc 0.4 is a small C program; `./configure && make && make install` installs it into `/usr/local`. Either way, `audio-cd` checks for all three tools before doing anything and names any that are missing.
+The tested Homebrew cdrdao 1.2.6 installation includes cue2toc. Check with `command -v cue2toc` before running.
 
 Then put `audio-cd` on your PATH:
 
@@ -87,7 +81,24 @@ No disc written. Re-run with --burn to write it.
 
 ## What it never does
 
-- Write anything into the music folder.
-- Burn without `--burn`, or after any failed check or simulation.
+- Edit source audio. Only --fix-playlist explicitly saves playlist corrections.
+- Write without --burn, a passing simulation and successful media checks on macOS.
 - Add 2-second gaps, or otherwise change the CUE's track layout (except `--appended-gaps`, when you ask for it).
 - Call the result an ISO. An Audio CD is CD-DA; there's no filesystem on it.
+
+## Playlist and capacity checks
+
+See the [README](../../README.md) for M3U input, codec support and opt-in fixes. Track lengths use complete seconds of decoded audio. The CD capacity check rounds each file up to 588 stereo samples per sector and includes explicit gaps and the 150-sector opening pregap.
+
+Reproduced with the 22-track x master. The penultimate track ended at 349157 sectors. The last line was `END* 79:07:46(356071)`. The old parser missed the asterisk and reported 77:37 with pregap. Counting the final track yields 356221 sectors with pregap, or 79:09.61. The CLI displays whole seconds. The observed 359843-block blank had 3622 blocks to spare.
+
+## Investigating a reload after simulation
+
+The original Dell DVD+/-RW DW316 (firmware A1C2, USB) runs used a blank CD-R at 10x. The current investigation host reports macOS 26.5.2 (25F84), DiscRecording 9.0.3b5, cdrdao 1.2.6 and FFmpeg 9.0.2. Exact software versions at the earlier burns were not recorded.
+
+1. For an intended CD burn, capture `sw_vers`, `drutil version`, `cdrdao version`, `drutil list` and `drutil status`. Record the selected drive, speed and free blocks. The original blank had zero blocks used.
+2. Run `node bin/audio-cd.js mix.m3u --burn --keep-workdir`. After a passing simulation the original write setup reported “Disk seems to be written”, attempted a reload, then failed with “Cannot load tray”. The drive subsequently reported no media. There was no write-start message.
+3. If prompted, reinsert the same blank, check `drutil status` in a second terminal, then press Enter. The earlier manual recovery showed the same zero used blocks and successfully wrote the prepared master. The new workflow rechecks media and allows one recovery in the same process. A drive that remains ready needs no intervention. A failure after writing starts stops the job.
+4. Record results on a second supported drive using the same master and comparable media. Compare the post-simulation state, whether manual reload was needed and the final result.
+
+The installed cdrdao manual describes the purpose of --reload as resetting disk status after simulation. Automatic tray loading failed on this drive. The exact firmware, OS or tool interaction is unresolved. Passing --reload would still require a working tray mechanism. Subsequent writes from the retained master on the same Dell succeeded without a preceding simulation. Fake-drive tests cover both ready and reload-required cases. Physical comparison on another setup and a live run of the new recovery path remain pending.

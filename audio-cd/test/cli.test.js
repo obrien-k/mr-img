@@ -17,7 +17,7 @@ async function check(input, args = ['--check'], env = {}) {
   const before = snapshot(dir);
   const work = path.join(tmpdir(), 'work');
   const log = path.join(tmpdir(), 'cdrdao.log');
-  const r = await runCli([input, '--workdir', work, '--keep-workdir', ...args], { path: PATH, env: { STUB_LOG: log, ...env } });
+  const r = await runCli([input, '--workdir', work, '--keep-workdir', ...args], { path: PATH, env: { STUB_LOG: log, STUB_DRIVES: args.includes('--device') ? 'X : Dell, Writer, 1' : '', ...env } });
   assert.deepEqual(snapshot(dir), before, 'source directory changed');
   const read = (f) => (fs.existsSync(path.join(work, f)) ? fs.readFileSync(path.join(work, f), 'utf8') : null);
   return { ...r, work, read, cdrdao: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
@@ -148,7 +148,7 @@ test('simulation failure exits nonzero and never writes, even with --burn', { sk
 test('--burn writes only after a passing simulation; a failed write is an error', { skip }, async () => {
   const ok = await check(album(['01 One']), ['--burn', '--device', 'X', '--speed', '4']);
   assert.equal(ok.code, 0, ok.out);
-  assert.match(ok.cdrdao, /^cdrdao simulate --device X --speed 4 .*\ncdrdao write --device X --speed 4 --eject .*disc\.toc$/m);
+  assert.match(ok.cdrdao, /^cdrdao simulate --device X --speed 4 .*\n(?:cdrdao scanbus\n)?cdrdao write --device X --speed 4 --eject .*disc\.toc$/m);
   const bad = await check(album(['01 One']), ['--burn', '--device', 'X'], { STUB_WRITE_EXIT: '2' });
   assert.equal(bad.code, 1);
   assert.match(bad.out, /burn failed/);

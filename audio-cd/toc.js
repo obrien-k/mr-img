@@ -38,7 +38,7 @@ function stripCdText(toc) {
 function parseShowToc(out) {
   const type = (/^TOC TYPE:\s*(\S+)/m.exec(out) || [])[1] || null;
   const tracks = [...out.matchAll(/^TRACK\s+(\d+)\s+Mode\s+(\S+?):/gm)].map((m) => ({ number: Number(m[1]), mode: m[2] }));
-  const ends = [...out.matchAll(/^\s*END\s+\d+:\d+:\d+\(\s*(\d+)\)/gm)].map((m) => Number(m[1]));
+  const ends = [...out.matchAll(/^\s*END\*?\s+\d+:\d+:\d+\(\s*(\d+)\)/gm)].map((m) => Number(m[1]));
   return { type, tracks, endSectors: ends.length ? ends[ends.length - 1] : null };
 }
 
@@ -48,7 +48,7 @@ function parseShowToc(out) {
 function parseScanbus(out) {
   return out.split('\n')
     .filter((l) => !/^\s*(Cdrdao|ERROR|WARNING)/.test(l))
-    .map((l) => /^\s*(\S+)\s*:\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*(.*?)\s*$/.exec(l))
+    .map((l) => /^\s*(.+?)\s+:\s+([^,]+?)\s*,\s*([^,]+?)\s*,\s*(.*?)\s*$/.exec(l))
     .filter(Boolean)
     .map((m) => ({ device: m[1], vendor: m[2], model: m[3], revision: m[4] }));
 }
