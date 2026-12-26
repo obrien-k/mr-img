@@ -69,3 +69,46 @@ test('generated script is valid bash and verifies every output', () => {
   assert.ok(!/^hdiutil burn/m.test(script), 'the script never burns on its own');
   execFileSync('bash', ['-n'], { input: script }); // throws on a syntax error
 });
+
+test('a vob that continues a chapter gets no mark at its own start', () => {
+  const xml = dvdauthorXml({
+    dir: 'out',
+    titlesets: [{
+      video: { format: 'ntsc', aspect: '4:3' },
+      pgcs: [{
+        vobs: [
+          { file: 'a.mpg', chapterDurationsMs: [60000, 2767] },
+          { file: 'b.mpg', chapterDurationsMs: [57233, 30000], continuesChapter: true },
+        ],
+      }],
+    }],
+  });
+  assert.match(xml, /<vob file="a\.mpg" chapters="0,1:00\.000"\/>/);
+  assert.match(xml, /<vob file="b\.mpg" chapters="0:57\.233"\/>/);
+});
+
+test('extractTitleArgv supports start/end chapters and custom name', () => {
+  assert.deepEqual(
+    extractTitleArgv({ run: 'extract-title', title: 1, start: 1, end: 11, name: 'D1' }),
+    ['dvdbackup', '-i', '$SRC', '-o', 't', '-t', '1', '-s', '1', '-e', '11', '-n', 'D1']
+  );
+});
+
+test('remuxArgv supports selective stream maps', () => {
+  assert.deepEqual(
+    remuxArgv({ run: 'remux', out: 'part1.mpg', inputs: ['t/D1/VIDEO_TS/VTS_01_1.VOB'], maps: ['0:i:0x82', '0:i:0x20?'] }),
+    ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'warning', ...PROBE, '-i', 'concat:t/D1/VIDEO_TS/VTS_01_1.VOB', '-map', '0:v:0', '-map', '0:i:0x82', '-map', '0:i:0x20?', '-c', 'copy', '-f', 'dvd', 'part1.mpg']
+  );
+});
+
+test('both encoding passes apply the same custom filter', () => {
+  const step = { ...steps('encode-2pass')[0], filter: 'fps=24000/1001,setpts=N/(24000/1001)/TB,telecine=pattern=23' };
+  for (const args of [encodePass1Argv(step), encodePass2Argv(step)]) {
+    assert.equal(args[args.indexOf('-vf') + 1], step.filter);
+  }
+});
+
+test('a home-relative source expands only the home prefix', () => {
+  const script = buildScript({ ...recipe, source: '~/Downloads/Film $1' });
+  assert.ok(script.includes(`SRC="$HOME"/'Downloads/Film $1'`));
+});
