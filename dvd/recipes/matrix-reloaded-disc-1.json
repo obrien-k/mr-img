@@ -1,0 +1,198 @@
+{
+  "id": "matrix-reloaded-disc-1-fullscreen-us",
+  "summary": "Dual-layer DVD-9 (WHV full-screen, disc 1) re-encoded onto one single-layer DVD-5: the movie with English + French 5.1 and all three subtitle tracks, autoplay, no menu. Titles 2-3 (22 s and 32 s) are dropped. The feature is encoded in two segments split at the layer break (PTS resets to 0 in VTS_01_5.VOB; a single concat encode hung there in pass 2).",
+  "source": "/Volumes/MATRIX_RELOADED_DISC_1",
+  "workdir": "~/mr",
+  "durationToleranceMs": 10000,
+  "probe": {
+    "note": "Measured facts the plan below was built from (HandBrakeCLI --scan, dvdbackup -I, ffprobe), 2026-10-05.",
+    "titlesets": [
+      {
+        "titleset": 1,
+        "aspect": "4:3",
+        "titles": [
+          1
+        ],
+        "audio": [
+          "0x80 ac3 5.1 448k en",
+          "0x81 ac3 5.1 448k fr"
+        ],
+        "subpicture": [
+          "0x20 en",
+          "0x21 fr",
+          "0x22 es"
+        ]
+      },
+      {
+        "titleset": 2,
+        "aspect": "4:3",
+        "titles": [
+          2,
+          3
+        ],
+        "note": "title 2 = 22 s, title 3 = 32 s; VTS_02_0.VOB (391 MB) is menu video"
+      }
+    ],
+    "video": "720x480 MPEG-2 4:3, soft-telecined 23.976 film (ffprobe: 29.9x fps, 59.94 tbr)",
+    "size": "VTS_01_1-7.VOB = 6.71 GB; 8289 s",
+    "bitrate": "4.45e9 B x 8 / 8289 s = 4.30 Mbps total - 896k audio - subs - ~2% overhead => 3300k video",
+    "layerBreak": "VTS_01_4.VOB ends at PTS 4831.6 s; VTS_01_5.VOB restarts at 0. Break falls 2767 ms into chapter 21."
+  },
+  "discs": [
+    {
+      "id": "A",
+      "xml": "mr1.xml",
+      "dir": "mr1",
+      "iso": "mr1.iso",
+      "volume": "MATRIX_RELOADED_1",
+      "fpc": "jump title 1;",
+      "titlesets": [
+        {
+          "video": {
+            "format": "ntsc",
+            "aspect": "4:3"
+          },
+          "audio": [
+            {
+              "lang": "en"
+            },
+            {
+              "lang": "fr"
+            }
+          ],
+          "subpicture": [
+            {
+              "lang": "en"
+            },
+            {
+              "lang": "fr"
+            },
+            {
+              "lang": "es"
+            }
+          ],
+          "pgcs": [
+            {
+              "vobs": [
+                {
+                  "file": "main1.mpg",
+                  "chapterDurationsMs": [
+                    231834,
+                    304967,
+                    201033,
+                    247467,
+                    198533,
+                    226000,
+                    237166,
+                    274166,
+                    101967,
+                    253834,
+                    177867,
+                    169467,
+                    417200,
+                    265500,
+                    294333,
+                    166633,
+                    362033,
+                    254300,
+                    194367,
+                    250166,
+                    2767
+                  ]
+                },
+                {
+                  "file": "main2.mpg",
+                  "chapterDurationsMs": [
+                    132533,
+                    205166,
+                    220033,
+                    177967,
+                    259533,
+                    220300,
+                    246333,
+                    194033,
+                    253133,
+                    197200,
+                    114500,
+                    253800,
+                    146700,
+                    165500,
+                    565000,
+                    106000
+                  ],
+                  "continuesChapter": true
+                }
+              ],
+              "post": "exit;"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "run": "copy-vobs",
+      "note": "main feature VOBs to local disk (two passes read it)",
+      "to": "src",
+      "files": [
+        "VTS_01_1.VOB",
+        "VTS_01_2.VOB",
+        "VTS_01_3.VOB",
+        "VTS_01_4.VOB",
+        "VTS_01_5.VOB",
+        "VTS_01_6.VOB",
+        "VTS_01_7.VOB"
+      ]
+    },
+    {
+      "run": "encode-2pass",
+      "note": "layer 0 (VTS_01_1-4, ch 1-21a): en + fr 5.1, en/fr/es subs",
+      "out": "main1.mpg",
+      "bitrate": "3300k",
+      "aspect": "4:3",
+      "inputs": [
+        "src/VTS_01_1.VOB",
+        "src/VTS_01_2.VOB",
+        "src/VTS_01_3.VOB",
+        "src/VTS_01_4.VOB"
+      ],
+      "maps": [
+        "0:i:0x80",
+        "0:i:0x81",
+        "0:i:0x20?",
+        "0:i:0x21?",
+        "0:i:0x22?"
+      ],
+      "expectedMs": 4831600
+    },
+    {
+      "run": "encode-2pass",
+      "note": "layer 1 (VTS_01_5-7, ch 21b-36): en + fr 5.1, en/fr/es subs",
+      "out": "main2.mpg",
+      "bitrate": "3300k",
+      "aspect": "4:3",
+      "inputs": [
+        "src/VTS_01_5.VOB",
+        "src/VTS_01_6.VOB",
+        "src/VTS_01_7.VOB"
+      ],
+      "maps": [
+        "0:i:0x80",
+        "0:i:0x81",
+        "0:i:0x20?",
+        "0:i:0x21?",
+        "0:i:0x22?"
+      ],
+      "expectedMs": 3457733
+    },
+    {
+      "run": "author",
+      "disc": "A"
+    },
+    {
+      "run": "iso",
+      "disc": "A"
+    }
+  ]
+}

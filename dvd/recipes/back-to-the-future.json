@@ -1,0 +1,199 @@
+{
+  "id": "back-to-the-future-1985",
+  "summary": "Dual-layer DVD-9 split into two single-layer DVD-5 discs: Disc 1 = Part 1 (chapters 1–11, 58m 46s); Disc 2 = Part 2 (chapters 12–20, 57m 07s). 2-pass hard-telecined MPEG-2 (29.97i) with English AC3 5.1 audio and English subtitles.",
+  "source": "~/Downloads/Nazad_v_budushee",
+  "workdir": "~/Downloads/bttf-build",
+  "durationToleranceMs": 10000,
+  "probe": {
+    "note": "Measured facts from HandBrakeCLI --scan, dvdbackup -I, ffprobe.",
+    "titlesets": [
+      {
+        "titleset": 1,
+        "aspect": "16:9",
+        "titles": [
+          1
+        ],
+        "audio": [
+          "0x80 ac3 5.1 448k rus",
+          "0x89 dts 5.1 1536k rus",
+          "0x82 ac3 5.1 384k en"
+        ],
+        "subpicture": [
+          "0x20 en"
+        ]
+      }
+    ],
+    "video": "720x480 MPEG-2 16:9, soft-telecined 23.976 film (ffprobe: 29.97 fps, 59.94 tbr)",
+    "split": "Ch 1–11 (3526267 ms) on Disc 1; Ch 12–20 (3427331 ms) on Disc 2"
+  },
+  "discs": [
+    {
+      "id": "D1",
+      "xml": "dvd1.xml",
+      "dir": "dvd1",
+      "iso": "bttf1.iso",
+      "volume": "BACK_TO_THE_FUTURE_D1",
+      "fpc": "jump title 1;",
+      "titlesets": [
+        {
+          "video": {
+            "format": "ntsc",
+            "aspect": "16:9",
+            "widescreen": "nopanscan"
+          },
+          "audio": [
+            {
+              "lang": "en"
+            }
+          ],
+          "subpicture": [
+            {
+              "lang": "en"
+            }
+          ],
+          "pgcs": [
+            {
+              "vobs": [
+                {
+                  "file": "part1.mpg",
+                  "chapterDurationsMs": [
+                    253233,
+                    153500,
+                    297500,
+                    379000,
+                    607333,
+                    198000,
+                    429500,
+                    161667,
+                    390333,
+                    479500,
+                    176667
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "D2",
+      "xml": "dvd2.xml",
+      "dir": "dvd2",
+      "iso": "bttf2.iso",
+      "volume": "BACK_TO_THE_FUTURE_D2",
+      "fpc": "jump title 1;",
+      "titlesets": [
+        {
+          "video": {
+            "format": "ntsc",
+            "aspect": "16:9",
+            "widescreen": "nopanscan"
+          },
+          "audio": [
+            {
+              "lang": "en"
+            }
+          ],
+          "subpicture": [
+            {
+              "lang": "en"
+            }
+          ],
+          "pgcs": [
+            {
+              "vobs": [
+                {
+                  "file": "part2.mpg",
+                  "chapterDurationsMs": [
+                    386500,
+                    683066,
+                    214000,
+                    428100,
+                    228333,
+                    628166,
+                    300333,
+                    283000,
+                    275867
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "run": "extract-title",
+      "note": "extract chapters 1-11 for Disc 1",
+      "title": 1,
+      "start": 1,
+      "end": 11,
+      "name": "D1"
+    },
+    {
+      "run": "encode-2pass",
+      "note": "disc 1: 29.97i hard telecine, English AC3 5.1 + English subs",
+      "out": "part1.mpg",
+      "bitrate": "6500k",
+      "aspect": "16:9",
+      "inputs": [
+        "t/D1/VIDEO_TS/VTS_01_1.VOB",
+        "t/D1/VIDEO_TS/VTS_01_2.VOB",
+        "t/D1/VIDEO_TS/VTS_01_3.VOB",
+        "t/D1/VIDEO_TS/VTS_01_4.VOB"
+      ],
+      "maps": [
+        "0:i:0x82",
+        "0:i:0x20?"
+      ],
+      "expectedMs": 3526267,
+      "filter": "fps=24000/1001,setpts=N/(24000/1001)/TB,telecine=pattern=23"
+    },
+    {
+      "run": "author",
+      "disc": "D1"
+    },
+    {
+      "run": "iso",
+      "disc": "D1"
+    },
+    {
+      "run": "extract-title",
+      "note": "extract chapters 12-20 for Disc 2",
+      "title": 1,
+      "start": 12,
+      "end": 20,
+      "name": "D2"
+    },
+    {
+      "run": "encode-2pass",
+      "note": "disc 2: 29.97i hard telecine, English AC3 5.1 + English subs",
+      "out": "part2.mpg",
+      "bitrate": "6500k",
+      "aspect": "16:9",
+      "inputs": [
+        "t/D2/VIDEO_TS/VTS_01_1.VOB",
+        "t/D2/VIDEO_TS/VTS_01_2.VOB",
+        "t/D2/VIDEO_TS/VTS_01_3.VOB",
+        "t/D2/VIDEO_TS/VTS_01_4.VOB"
+      ],
+      "maps": [
+        "0:i:0x82",
+        "0:i:0x20?"
+      ],
+      "expectedMs": 3427331,
+      "filter": "fps=24000/1001,setpts=N/(24000/1001)/TB,telecine=pattern=23"
+    },
+    {
+      "run": "author",
+      "disc": "D2"
+    },
+    {
+      "run": "iso",
+      "disc": "D2"
+    }
+  ]
+}

@@ -112,3 +112,26 @@ test('a home-relative source expands only the home prefix', () => {
   const script = buildScript({ ...recipe, source: '~/Downloads/Film $1' });
   assert.ok(script.includes(`SRC="$HOME"/'Downloads/Film $1'`));
 });
+
+test('Matrix Reloaded keeps 36 chapters across the layer break and exits without a menu', () => {
+  const matrix = require('./recipes/matrix-reloaded-disc-1.json');
+  const script = buildScript(matrix);
+  execFileSync('bash', ['-n'], { input: script });
+  const chapters = [...script.matchAll(/chapters="([^"]+)"/g)].map(m => m[1].split(','));
+  assert.deepEqual(chapters.map(c => c.length), [21, 15]);
+  assert.equal(chapters[1][0], '2:12.533');
+  assert.match(script, /<post>exit;<\/post>/);
+  assert.match(script, /^check_fits mr1\.iso /m);
+});
+
+test('Back to the Future splits all 20 chapters across two checked images', () => {
+  const future = require('./recipes/back-to-the-future.json');
+  const script = buildScript(future);
+  execFileSync('bash', ['-n'], { input: script });
+  assert.match(script, /^SRC="\$HOME"\/Downloads\//m);
+  assert.match(script, /-t 1 -s 1 -e 11 -n D1/);
+  assert.match(script, /-t 1 -s 12 -e 20 -n D2/);
+  assert.deepEqual([...script.matchAll(/chapters="([^"]+)"/g)].map(m => m[1].split(',').length), [11, 9]);
+  assert.match(script, /^check_fits bttf1\.iso /m);
+  assert.match(script, /^check_fits bttf2\.iso /m);
+});
