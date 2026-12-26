@@ -106,3 +106,6 @@ dist
 
 # Downloaded rover images (fetched on demand, not committed)
 server/tmp/
+
+# macOS Finder metadata
+.DS_Store
