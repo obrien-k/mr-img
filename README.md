@@ -31,6 +31,8 @@ The two numbers are maximum width and height in pixels. A 1600×1200 input becom
 
 ## Make an audio CD
 
+Try [ALICIA or x from Stellar Playlists](https://korin.pink/wiki/stellar/playlists/). The [portable playlist guide](docs/playlists/README.md) explains how to match the downloads to your audio files and share your own mix.
+
 Start with a local UTF-8 M3U/M3U8 playlist or a CUE sheet with FLAC or CD-ready WAV files. These examples check the layout without accessing a drive.
 
 ```sh
